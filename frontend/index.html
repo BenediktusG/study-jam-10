@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>My Private Notes</title>
+    <style>
+      body {
+        font-family: sans-serif;
+        max-width: 800px;
+        margin: 2rem auto;
+        padding: 0 1rem;
+      }
+      .hidden {
+        display: none;
+      }
+      .card {
+        border: 1px solid #ddd;
+        padding: 1rem;
+        margin-bottom: 1rem;
+        border-radius: 8px;
+      }
+      input,
+      textarea,
+      button {
+        display: block;
+        width: 100%;
+        margin-bottom: 0.5rem;
+        padding: 0.5rem;
+        box-sizing: border-box;
+      }
+
+      button {
+        cursor: pointer;
+        background: #007bff;
+        color: white;
+        border: none;
+        padding: 10px;
+        border-radius: 4px;
+        font-weight: bold;
+        transition: background 0.3s;
+      }
+      button:hover {
+        background: #0056b3;
+      }
+
+      /* Style saat tombol disabled/loading */
+      button:disabled {
+        background: #ccc;
+        cursor: not-allowed;
+      }
+
+      button.delete {
+        background: #dc3545;
+      }
+      button.delete:hover {
+        background: #a71d2a;
+      }
+      button.logout {
+        background: #6c757d;
+        width: auto;
+      }
+
+      .toggle-link {
+        text-align: center;
+        font-size: 0.9rem;
+        margin-top: 10px;
+      }
+      .toggle-link a {
+        color: #007bff;
+        cursor: pointer;
+        text-decoration: underline;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Aplikasi Catatan Pribadi</h1>
+
+    <div id="auth-container">
+      <div id="login-form">
+        <h3>Login ke Akun</h3>
+        <input type="email" id="login-email" placeholder="Email Anda" />
+        <input type="password" id="login-password" placeholder="Password" />
+        <button id="btn-login" onclick="handleLogin()">Masuk</button>
+        <div class="toggle-link">
+          Belum punya akun? <a onclick="showRegister()">Daftar di sini</a>
+        </div>
+      </div>
+
+      <div id="register-form" class="hidden">
+        <h3>Buat Akun Baru</h3>
+        <input type="email" id="register-email" placeholder="Email Baru" />
+        <input
+          type="password"
+          id="register-password"
+          placeholder="Password Baru"
+        />
+        <button
+          id="btn-register"
+          onclick="handleRegister()"
+          style="background: #28a745"
+        >
+          Daftar Sekarang
+        </button>
+        <div class="toggle-link">
+          Sudah punya akun? <a onclick="showLogin()">Login di sini</a>
+        </div>
+      </div>
+    </div>
+
+    <div id="app-container" class="hidden">
+      <div
+        style="
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+        "
+      >
+        <p>Halo, <strong id="user-email"></strong></p>
+        <button class="logout" onclick="handleLogout()">Logout</button>
+      </div>
+
+      <hr />
+
+      <h3>Buat Catatan Baru</h3>
+      <input type="text" id="note-title" placeholder="Judul Catatan" />
+      <textarea
+        id="note-content"
+        placeholder="Isi catatan..."
+        rows="4"
+      ></textarea>
+      <button id="btn-create" onclick="createNote()">Simpan Catatan</button>
+
+      <h3>Daftar Catatan Anda</h3>
+      <div id="notes-list">Loading...</div>
+    </div>
+
+    <script type="module">
+      import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+      import {
+        getAuth,
+        signInWithEmailAndPassword,
+        createUserWithEmailAndPassword,
+        onAuthStateChanged,
+        signOut,
+      } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
+
+      // TODO: Perbarui Config
+      const firebaseConfig = {};
+
+      const app = initializeApp(firebaseConfig);
+      const auth = getAuth(app);
+      const API_URL = "http://localhost:3000/notes";
+      let currentUserToken = null;
+
+      // --- HELPER UNTUK LOADING BUTTON ---
+      // Fungsi ini mengubah teks tombol dan mematikannya sementara
+      const setLoading = (btnElement, isLoading, textDefault = "Simpan") => {
+        if (isLoading) {
+          btnElement.disabled = true;
+          btnElement.dataset.originalText = btnElement.innerText; // Simpan teks asli
+          btnElement.innerText = "Loading...";
+        } else {
+          btnElement.disabled = false;
+          btnElement.innerText = btnElement.dataset.originalText || textDefault;
+        }
+      };
+
+      // --- UI TOGGLE ---
+      window.showRegister = () => {
+        document.getElementById("login-form").classList.add("hidden");
+        document.getElementById("register-form").classList.remove("hidden");
+      };
+
+      window.showLogin = () => {
+        document.getElementById("register-form").classList.add("hidden");
+        document.getElementById("login-form").classList.remove("hidden");
+      };
+
+      // --- AUTH LOGIC ---
+      window.handleLogin = async () => {
+        const btn = document.getElementById("btn-login");
+        const email = document.getElementById("login-email").value;
+        const pass = document.getElementById("login-password").value;
+
+        setLoading(btn, true); // Aktifkan loading
+
+        try {
+          await signInWithEmailAndPassword(auth, email, pass);
+          // Tidak perlu alert sukses karena otomatis pindah halaman via onAuthStateChanged
+        } catch (e) {
+          alert("Login Gagal: " + e.message);
+        } finally {
+          setLoading(btn, false); // Matikan loading (sukses maupun gagal)
+        }
+      };
+
+      window.handleRegister = async () => {
+        const btn = document.getElementById("btn-register");
+        const email = document.getElementById("register-email").value;
+        const pass = document.getElementById("register-password").value;
+
+        setLoading(btn, true);
+
+        try {
+          await createUserWithEmailAndPassword(auth, email, pass);
+          alert("Akun berhasil dibuat!");
+        } catch (e) {
+          alert("Register Gagal: " + e.message);
+        } finally {
+          setLoading(btn, false);
+        }
+      };
+
+      window.handleLogout = () => signOut(auth);
+
+      onAuthStateChanged(auth, async (user) => {
+        const authContainer = document.getElementById("auth-container");
+        const appContainer = document.getElementById("app-container");
+
+        if (user) {
+          authContainer.classList.add("hidden");
+          appContainer.classList.remove("hidden");
+          document.getElementById("user-email").innerText = user.email;
+          currentUserToken = await user.getIdToken();
+          fetchNotes();
+        } else {
+          authContainer.classList.remove("hidden");
+          appContainer.classList.add("hidden");
+          showLogin();
+          currentUserToken = null;
+        }
+      });
+
+      // --- CRUD LOGIC ---
+
+      window.fetchNotes = async () => {
+        const listContainer = document.getElementById("notes-list");
+        listContainer.innerHTML = "<i>Mengambil data...</i>"; // Indikator loading teks sederhana
+
+        try {
+          const res = await fetch(API_URL, {
+            headers: { Authorization: `Bearer ${currentUserToken}` },
+          });
+          const data = await res.json();
+          renderNotes(data);
+        } catch (error) {
+          listContainer.innerHTML =
+            '<p style="color:red">Gagal mengambil data.</p>';
+        }
+      };
+
+      window.createNote = async () => {
+        const btn = document.getElementById("btn-create");
+        const title = document.getElementById("note-title").value;
+        const content = document.getElementById("note-content").value;
+
+        if (!title || !content) return alert("Isi semua form!");
+
+        setLoading(btn, true);
+
+        try {
+          await fetch(API_URL, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${currentUserToken}`,
+            },
+            body: JSON.stringify({ title, content }),
+          });
+
+          document.getElementById("note-title").value = "";
+          document.getElementById("note-content").value = "";
+          fetchNotes();
+        } catch (e) {
+          alert("Gagal membuat catatan");
+        } finally {
+          setLoading(btn, false);
+        }
+      };
+
+      // Perhatikan parameter ke-2: 'btnElement' (this)
+      window.deleteNote = async (id, btnElement) => {
+        if (!confirm("Hapus catatan ini?")) return;
+
+        setLoading(btnElement, true); // Ubah tombol hapus spesifik ini jadi loading
+
+        try {
+          await fetch(`${API_URL}/${id}`, {
+            method: "DELETE",
+            headers: { Authorization: `Bearer ${currentUserToken}` },
+          });
+          fetchNotes();
+        } catch (e) {
+          alert("Gagal menghapus");
+          setLoading(btnElement, false); // Kembalikan jika gagal saja (jika sukses, list akan di-render ulang)
+        }
+      };
+
+      function renderNotes(notes) {
+        const container = document.getElementById("notes-list");
+        container.innerHTML = "";
+
+        if (!Array.isArray(notes) || notes.length === 0) {
+          container.innerHTML = "<p>Belum ada catatan.</p>";
+          return;
+        }
+
+        notes.forEach((note) => {
+          const div = document.createElement("div");
+          div.className = "card";
+          // Pada button delete, kita kirim 'this' agar bisa dimanipulasi
+          div.innerHTML = `
+                    <h4>${note.title}</h4>
+                    <p>${note.content}</p>
+                    <small style="color: grey;">ID: ${note.id}</small><br><br>
+                    <button class="delete" onclick="deleteNote('${note.id}', this)">Hapus</button>
+                `;
+          container.appendChild(div);
+        });
+      }
+    </script>
+  </body>
+</html>
